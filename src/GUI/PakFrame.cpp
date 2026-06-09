@@ -1,4 +1,6 @@
 #include "PakFrame.h"
+#include <fmt/core.h>
+#include "../PakPacker.h"
 
 PakFrame::PakFrame()
     : wxFrame(NULL, wxID_ANY, "PakPaker", wxDefaultPosition, wxSize(640, 200))
@@ -58,7 +60,7 @@ PakFrame::PakFrame()
 	wxBoxSizer* bSizer19;
 	bSizer19 = new wxBoxSizer(wxHORIZONTAL);
 
-	mPackButton = new wxButton(this, wxID_ANY, _("Pack"), wxDefaultPosition, wxDefaultSize, 0);
+	mPackButton = new wxButton(this, ID_START_PACKING, _("Pack"), wxDefaultPosition, wxDefaultSize, 0);
 	bSizer19->Add(mPackButton, 0, wxALL, 5);
 
 	mUnpackButton = new wxButton(this, wxID_ANY, _("Unpack"), wxDefaultPosition, wxDefaultSize, 0);
@@ -72,9 +74,13 @@ PakFrame::PakFrame()
 	mPakStatus->SetStatusText("Waiting for action");
 	this->Centre(wxBOTH);
 
+	mStatusTimer.SetOwner(this);
+
 	Bind(wxEVT_BUTTON, &PakFrame::OnPakFolderChanged, this, ID_OPEN_PAK_FOLDER_SEARCH);
 	Bind(wxEVT_BUTTON, &PakFrame::OnOutFolderChanged, this, ID_OPEN_FOLDER_SEARCH);
 	Bind(wxEVT_CHECKBOX, &PakFrame::OnPasswordToggleChanged, this, ID_TOGGLE_PASSWORD);
+	Bind(wxEVT_BUTTON, &PakFrame::OnPackingStart, this, ID_START_PACKING);
+	Bind(wxEVT_TIMER, &PakFrame::OnStatusTimerOver, this);
 }
 
 PakFrame::~PakFrame()
@@ -113,4 +119,35 @@ void PakFrame::OnPasswordToggleChanged(wxCommandEvent& event)
 		mPasswordCtrl->Enable();
 	else
 		mPasswordCtrl->Disable();
+}
+
+void PakFrame::OnPackingStart(wxCommandEvent& event)
+{
+	std::thread aPackThread(
+		PakFile::Package,
+		mPathFolderCtrl->GetValue().ToStdString(),
+		mPathPakCtrl->GetValue().ToStdString(),
+		mUsePassword->GetValue()
+		? mPasswordCtrl->GetValue().ToStdString()
+		: "\xF7"
+	);
+	aPackThread.detach();
+	mStatusTimer.Start(50);
+
+}
+
+void PakFrame::OnStatusTimerOver(wxTimerEvent& event)
+{
+	if (!PakFile::gIsPackaging)
+	{
+		mStatusTimer.Stop();
+		mPakStatus->SetLabel("Operation Finished");
+		return;
+	}
+	std::string aCurrentFilePacking;
+	{
+		std::lock_guard<std::mutex> lock(PakFile::gCurrentFileMutex);
+		aCurrentFilePacking = PakFile::gCurrentPackedFile;
+	}
+	mPakStatus->SetLabel(fmt::format("Packaging File: {}", aCurrentFilePacking.c_str()));
 }

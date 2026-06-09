@@ -1,8 +1,130 @@
 #include "GUI/PakApp.h"
+#include "PakPacker.h"
+#include <fstream>
+#include <filesystem>
+
+using file_time_type = std::chrono::time_point<std::chrono::file_clock>;
+
+std::mutex PakFile::gCurrentFileMutex;
+std::string PakFile::gCurrentPackedFile;
+std::atomic<bool> PakFile::gIsPackaging = false;
 
 int main(int argc, char** argv)
 {
     wxDISABLE_DEBUG_SUPPORT();
     new PakApp;
     return wxEntry(argc, argv);
+}
+
+int PakFile::Package(const std::string& theFolderPath, const std::string& thePakPath, const std::string& thePassword)
+{
+	gIsPackaging = true;
+	PakHeader aHeader;
+	aHeader.mMagic = 0xBAC04AC0;
+	aHeader.mVersion = 0x000000000;
+	const size_t aKeyLength = thePassword.size();
+
+	std::ofstream aPakOut(thePakPath, std::ios::binary);
+	if (!aPakOut)
+	{
+		gIsPackaging = false;
+		return -1;
+	}
+	std::vector<uint8_t> aHeaderBytes(
+		(uint8_t*)&aHeader,
+		(uint8_t*)&aHeader + sizeof(PakHeader)
+	);
+	int aPos = aPakOut.tellp();
+
+	for (size_t i = 0; i < aHeaderBytes.size(); i++)
+	{
+		aHeaderBytes[i] ^= static_cast<uint8_t>(thePassword[(aPos + i) % aKeyLength]);
+	}
+	aPakOut.write(reinterpret_cast<const char*>(aHeaderBytes.data()), aHeaderBytes.size());
+
+	std::vector<std::string> aFilesToPack;
+	std::filesystem::path aPath(theFolderPath);
+	if (std::filesystem::is_regular_file(aPath))
+	{
+		aFilesToPack.push_back(aPath.string());
+	}
+	else if (std::filesystem::is_directory(aPath))
+	{
+		for (auto& p : std::filesystem::recursive_directory_iterator(aPath))
+		{
+			if (std::filesystem::is_regular_file(p))
+				aFilesToPack.push_back(p.path().string());
+		}
+	}
+
+	if (aFilesToPack.size() == 0)
+	{
+		aPakOut.close();
+		gIsPackaging = false;
+		return -2;
+	}
+
+	std::vector<uint8_t> aFileSectionBuffer;
+
+	for (const auto& aFile : aFilesToPack)
+	{
+		std::string aRelativePath = "";
+		if (aFile.find(theFolderPath) == 0)
+		{
+			std::filesystem::path aRelative = std::filesystem::relative(aFile, theFolderPath);
+			aRelativePath = aRelative.generic_string(); // always uses '/' regardless of platform
+		}
+		if (aRelativePath.empty())
+		{
+			gIsPackaging = false;
+			return -3;
+		}
+		gCurrentPackedFile = aRelativePath;
+		std::ifstream aFileToPak(aFile, std::ios::binary);
+		aFileToPak.seekg(0, std::ios::end);
+		int aFileSize = aFileToPak.tellg(); //have to use ints to support x86
+		aFileToPak.seekg(0, std::ios::beg);
+
+		auto ftime = std::filesystem::last_write_time(aFile);
+		auto sys_time = std::chrono::clock_cast<std::chrono::system_clock>(ftime);
+
+		std::vector<uint8_t> anEntryBuffer;
+		uint8_t aFlags = 0; //The original tool always has 0?
+
+		anEntryBuffer.insert(anEntryBuffer.end(), reinterpret_cast<uint8_t*>(&aFlags), reinterpret_cast<uint8_t*>(&aFlags) + sizeof(aFlags));
+
+		uint8_t aNameSize = (uint8_t)aRelativePath.size();
+		anEntryBuffer.insert(anEntryBuffer.end(), reinterpret_cast<uint8_t*>(&aNameSize), reinterpret_cast<uint8_t*>(&aNameSize) + sizeof(aNameSize));
+
+		anEntryBuffer.insert(anEntryBuffer.end(), aRelativePath.begin(), aRelativePath.end());
+
+		anEntryBuffer.insert(anEntryBuffer.end(), reinterpret_cast<uint8_t*>(&aFileSize), reinterpret_cast<uint8_t*>(&aFileSize) + sizeof(aFileSize));
+
+		uint64_t aFileTime = (uint64_t)(std::chrono::system_clock::to_time_t(sys_time)) * 10000000ULL + 116444736000000000ULL;
+		anEntryBuffer.insert(anEntryBuffer.end(), reinterpret_cast<uint8_t*>(&aFileTime), reinterpret_cast<uint8_t*>(&aFileTime) + sizeof(aFileTime));
+
+		aPos = aPakOut.tellp();
+		for (size_t i = 0; i < anEntryBuffer.size(); i++)
+		{
+			anEntryBuffer[i] ^= static_cast<uint8_t>(thePassword[(aPos + i) % aKeyLength]);
+		}
+		aPakOut.write(reinterpret_cast<char*>(anEntryBuffer.data()), anEntryBuffer.size());
+
+
+		std::vector<uint8_t> aFileBuffer(aFileSize);
+		aFileToPak.read(reinterpret_cast<char*>(aFileBuffer.data()), aFileSize);
+		aFileSectionBuffer.insert(aFileSectionBuffer.end(), aFileBuffer.begin(), aFileBuffer.end());
+	}
+	aPos = aPakOut.tellp();
+	uint8_t aEndFlag = FILEFLAGS_END;
+	aEndFlag ^= static_cast<uint8_t>(thePassword[aPos % aKeyLength]);
+	aPakOut.write(reinterpret_cast<char*>(&aEndFlag), 1);
+
+	aPos = (int)aPakOut.tellp();
+	for (size_t i = 0; i < aFileSectionBuffer.size(); i++)
+		aFileSectionBuffer[i] ^= static_cast<uint8_t>(thePassword[(aPos + i) % aKeyLength]);
+	aPakOut.write(reinterpret_cast<char*>(aFileSectionBuffer.data()), aFileSectionBuffer.size());
+
+	gIsPackaging = false;
+	return 1;
 }
