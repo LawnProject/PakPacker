@@ -128,3 +128,117 @@ int PakFile::Package(const std::string& theFolderPath, const std::string& thePak
 	gIsPackaging = false;
 	return 1;
 }
+
+int PakFile::Extract(const std::string& theFolderPath, const std::string& thePakPath, const std::string& thePassword)
+{
+	gIsPackaging = true;
+	size_t aKeyLength = thePassword.size();
+
+	std::ifstream aPakIn(thePakPath, std::ios::binary);
+	if (!aPakIn)
+	{
+		gIsPackaging = false;
+		return -1;
+	}
+
+	aPakIn.seekg(0, std::ios::end);
+	size_t aTotalSize = aPakIn.tellg();
+	aPakIn.seekg(0, std::ios::beg);
+	std::vector<uint8_t> aData(aTotalSize);
+	aPakIn.read(reinterpret_cast<char*>(aData.data()), aTotalSize);
+	aPakIn.close();
+
+	for (size_t i = 0; i < aData.size(); i++)
+	{
+		aData[i] ^= static_cast<uint8_t>(thePassword[i % aKeyLength]);
+	}
+
+	uint32_t aOffset = 0;
+	uint32_t aMagic = 0;
+	memcpy(&aMagic, aData.data() + aOffset, sizeof(uint32_t));
+	aOffset += sizeof(uint32_t);
+
+	if (aMagic != 0xBAC04AC0)
+		return -2;
+
+	uint32_t aVersion = 0;
+	memcpy(&aVersion, aData.data() + aOffset, sizeof(uint32_t));
+	aOffset += sizeof(uint32_t);
+
+	if (aVersion != 0)
+		return -3;
+
+	std::vector<PakEntry> aEntries;
+
+	for (;;)
+	{
+		uint8_t aFlags = 0;
+
+		memcpy(&aFlags, aData.data() + aOffset, sizeof(uint8_t));
+		aOffset += sizeof(uint8_t);
+
+		if ((aFlags & FILEFLAGS_END) || (aOffset >= aData.size()))
+			break;
+
+		uint8_t aNameWidth = 0;
+		char aName[256];
+
+		memcpy(&aNameWidth, aData.data() + aOffset, sizeof(uint8_t));
+		aOffset += sizeof(uint8_t);
+
+		memcpy(&aName, aData.data() + aOffset, aNameWidth);
+		aOffset += aNameWidth;
+
+		aName[aNameWidth] = '\0';
+
+		int aSrcSize = 0;
+
+		memcpy(&aSrcSize, aData.data() + aOffset, sizeof(int));
+		aOffset += sizeof(int);
+
+		uint64_t aFileTime;
+		memcpy(&aFileTime, aData.data() + aOffset, sizeof(uint64_t));
+		aOffset += sizeof(uint64_t);
+
+		for (int i = 0; i < aNameWidth; i++) //windows....
+		{
+			if (aName[i] == '\\')
+				aName[i] = '/';
+		}
+
+		aEntries.push_back({ aName, aSrcSize, aFileTime });
+	}
+
+	for (const auto& aEntry : aEntries)
+	{
+		if (aOffset + aEntry.mSize > aTotalSize)
+		{
+			gIsPackaging = false;
+			return -5;
+		}
+
+		std::filesystem::path aOutPath = std::filesystem::path(theFolderPath) / aEntry.mName;
+		std::filesystem::create_directories(aOutPath.parent_path());
+
+		std::ofstream aOutFile(aOutPath, std::ios::binary);
+		if (!aOutFile)
+		{
+			gIsPackaging = false;
+			return -6;
+		}
+		gCurrentPackedFile = aEntry.mName;
+		aOutFile.write(reinterpret_cast<char*>(aData.data() + aOffset), aEntry.mSize);
+
+		int64_t aUnixTime = (int64_t)((aEntry.mFileTime - 116444736000000000ULL) / 10000000ULL);
+		auto aSysTime = std::chrono::system_clock::from_time_t(aUnixTime);
+		auto aFileTime = std::chrono::clock_cast<std::chrono::file_clock>(aSysTime);
+		std::filesystem::last_write_time(aOutPath, aFileTime);
+
+		aOutFile.close();
+
+		aOffset += aEntry.mSize;
+	}
+	gIsPackaging = false;
+
+	return 1;
+}

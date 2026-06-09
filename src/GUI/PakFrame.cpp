@@ -14,7 +14,7 @@ PakFrame::PakFrame()
 	wxBoxSizer* bSizer3;
 	bSizer3 = new wxBoxSizer(wxHORIZONTAL);
 
-	wxStaticText* aPathText = new wxStaticText(this, wxID_ANY, _("Pak Export Path:"), wxDefaultPosition, wxDefaultSize, 0);
+	wxStaticText* aPathText = new wxStaticText(this, wxID_ANY, _("Pak Path:"), wxDefaultPosition, wxDefaultSize, 0);
 	aPathText->Wrap(-1);
 	bSizer3->Add(aPathText, 0, wxALL, 5);
 
@@ -29,7 +29,7 @@ PakFrame::PakFrame()
 	wxBoxSizer* bSizer32;
 	bSizer32 = new wxBoxSizer(wxHORIZONTAL);
 
-	wxStaticText* aTextFolder = new wxStaticText(this, wxID_ANY, _("Path to Package"), wxDefaultPosition, wxDefaultSize, 0);
+	wxStaticText* aTextFolder = new wxStaticText(this, wxID_ANY, _("Folder Path"), wxDefaultPosition, wxDefaultSize, 0);
 	aTextFolder->Wrap(-1);
 	bSizer32->Add(aTextFolder, 0, wxALL, 5);
 
@@ -63,7 +63,7 @@ PakFrame::PakFrame()
 	mPackButton = new wxButton(this, ID_START_PACKING, _("Pack"), wxDefaultPosition, wxDefaultSize, 0);
 	bSizer19->Add(mPackButton, 0, wxALL, 5);
 
-	mUnpackButton = new wxButton(this, wxID_ANY, _("Unpack"), wxDefaultPosition, wxDefaultSize, 0);
+	mUnpackButton = new wxButton(this, ID_START_EXTRACTING, _("Extract"), wxDefaultPosition, wxDefaultSize, 0);
 	bSizer19->Add(mUnpackButton, 0, wxALL, 5);
 
 	bSizer1->Add(bSizer19, 0, wxEXPAND, 5);
@@ -80,6 +80,7 @@ PakFrame::PakFrame()
 	Bind(wxEVT_BUTTON, &PakFrame::OnOutFolderChanged, this, ID_OPEN_FOLDER_SEARCH);
 	Bind(wxEVT_CHECKBOX, &PakFrame::OnPasswordToggleChanged, this, ID_TOGGLE_PASSWORD);
 	Bind(wxEVT_BUTTON, &PakFrame::OnPackingStart, this, ID_START_PACKING);
+	Bind(wxEVT_BUTTON, &PakFrame::OnExtractStart, this, ID_START_EXTRACTING);
 	Bind(wxEVT_TIMER, &PakFrame::OnStatusTimerOver, this);
 }
 
@@ -123,6 +124,7 @@ void PakFrame::OnPasswordToggleChanged(wxCommandEvent& event)
 
 void PakFrame::OnPackingStart(wxCommandEvent& event)
 {
+	mAction = ACTION_PACK;
 	std::thread aPackThread(
 		PakFile::Package,
 		mPathFolderCtrl->GetValue().ToStdString(),
@@ -136,18 +138,54 @@ void PakFrame::OnPackingStart(wxCommandEvent& event)
 
 }
 
+void PakFrame::OnExtractStart(wxCommandEvent& event)
+{
+	mAction = ACTION_UNPACK;
+
+	std::thread aPackThread(
+		PakFile::Extract,
+		mPathFolderCtrl->GetValue().ToStdString(),
+		mPathPakCtrl->GetValue().ToStdString(),
+		mUsePassword->GetValue()
+		? mPasswordCtrl->GetValue().ToStdString()
+		: "\xF7"
+	);
+	aPackThread.detach();
+	mStatusTimer.Start(50);
+
+}
+
 void PakFrame::OnStatusTimerOver(wxTimerEvent& event)
 {
-	if (!PakFile::gIsPackaging)
+	if (mAction == ACTION_PACK)
 	{
-		mStatusTimer.Stop();
-		mPakStatus->SetLabel("Operation Finished");
-		return;
+		if (!PakFile::gIsPackaging)
+		{
+			mStatusTimer.Stop();
+			mPakStatus->SetLabel("Operation Finished");
+			return;
+		}
+		std::string aCurrentFilePacking;
+		{
+			std::lock_guard<std::mutex> lock(PakFile::gCurrentFileMutex);
+			aCurrentFilePacking = PakFile::gCurrentPackedFile;
+		}
+		mPakStatus->SetLabel(fmt::format("Packaging File: {}", aCurrentFilePacking.c_str()));
 	}
-	std::string aCurrentFilePacking;
+	else if (mAction == ACTION_UNPACK)
 	{
-		std::lock_guard<std::mutex> lock(PakFile::gCurrentFileMutex);
-		aCurrentFilePacking = PakFile::gCurrentPackedFile;
+		if (!PakFile::gIsPackaging)
+		{
+			mStatusTimer.Stop();
+			mPakStatus->SetLabel("Operation Finished");
+			return;
+		}
+		std::string aCurrentFilePacking;
+		{
+			std::lock_guard<std::mutex> lock(PakFile::gCurrentFileMutex);
+			aCurrentFilePacking = PakFile::gCurrentPackedFile;
+		}
+		mPakStatus->SetLabel(fmt::format("Unpackaging File: {}", aCurrentFilePacking.c_str()));
 	}
-	mPakStatus->SetLabel(fmt::format("Packaging File: {}", aCurrentFilePacking.c_str()));
+
 }

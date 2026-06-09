@@ -3,6 +3,12 @@
 #include <wx/wx.h>
 #include <wx/checkbox.h>
 
+enum PakAction
+{
+	ACTION_PACK,
+	ACTION_UNPACK,
+};
+
 class PakFrame : public wxFrame
 {
 	enum
@@ -11,6 +17,7 @@ class PakFrame : public wxFrame
 		ID_OPEN_FOLDER_SEARCH,
 		ID_TOGGLE_PASSWORD,
 		ID_START_PACKING,
+		ID_START_EXTRACTING,
 
 	};
 
@@ -28,6 +35,7 @@ public:
 	wxButton* mPackButton;
 	wxButton* mUnpackButton;
 	wxTimer mStatusTimer;
+	int mAction;
 
 private:
 
@@ -35,5 +43,6 @@ private:
 	void OnOutFolderChanged(wxCommandEvent& event);
 	void OnPasswordToggleChanged(wxCommandEvent& event);
 	void OnPackingStart(wxCommandEvent& event);
+	void OnExtractStart(wxCommandEvent& event);
 	void OnStatusTimerOver(wxTimerEvent& event);
 };

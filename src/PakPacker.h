@@ -10,6 +10,12 @@ struct PakHeader
 	uint32_t mVersion;
 };
 
+struct PakEntry {
+	std::string mName;
+	int         mSize;
+	uint64_t    mFileTime;
+};
+
 enum PakFileFlags
 {
 	FILEFLAGS_END = 0x80
