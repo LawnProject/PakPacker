@@ -7,6 +7,7 @@ using file_time_type = std::chrono::time_point<std::chrono::file_clock>;
 
 std::mutex PakFile::gCurrentFileMutex;
 std::string PakFile::gCurrentPackedFile;
+PakResult PakFile::gPakResult;
 std::atomic<bool> PakFile::gIsPackaging = false;
 
 int main(int argc, char** argv)
@@ -28,7 +29,7 @@ int PakFile::Package(const std::string& theFolderPath, const std::string& thePak
 	if (!aPakOut)
 	{
 		gIsPackaging = false;
-		return -1;
+		return (gPakResult = RESULT_FILE_ERROR);
 	}
 	std::vector<uint8_t> aHeaderBytes(
 		(uint8_t*)&aHeader,
@@ -61,7 +62,7 @@ int PakFile::Package(const std::string& theFolderPath, const std::string& thePak
 	{
 		aPakOut.close();
 		gIsPackaging = false;
-		return -2;
+		return (gPakResult = RESULT_EMPTY_PAK_FILE);
 	}
 
 	std::vector<uint8_t> aFileSectionBuffer;
@@ -77,7 +78,7 @@ int PakFile::Package(const std::string& theFolderPath, const std::string& thePak
 		if (aRelativePath.empty())
 		{
 			gIsPackaging = false;
-			return -3;
+			return (gPakResult = RESULT_EMPTY_PATH);
 		}
 		gCurrentPackedFile = aRelativePath;
 		std::ifstream aFileToPak(aFile, std::ios::binary);
@@ -126,7 +127,7 @@ int PakFile::Package(const std::string& theFolderPath, const std::string& thePak
 	aPakOut.write(reinterpret_cast<char*>(aFileSectionBuffer.data()), aFileSectionBuffer.size());
 
 	gIsPackaging = false;
-	return 1;
+	return (gPakResult = RESULT_SUCCESS);
 }
 
 int PakFile::Extract(const std::string& theFolderPath, const std::string& thePakPath, const std::string& thePassword)
@@ -138,7 +139,7 @@ int PakFile::Extract(const std::string& theFolderPath, const std::string& thePak
 	if (!aPakIn)
 	{
 		gIsPackaging = false;
-		return -1;
+		return (gPakResult = RESULT_FILE_ERROR);
 	}
 
 	aPakIn.seekg(0, std::ios::end);
@@ -159,14 +160,19 @@ int PakFile::Extract(const std::string& theFolderPath, const std::string& thePak
 	aOffset += sizeof(uint32_t);
 
 	if (aMagic != 0xBAC04AC0)
-		return -2;
-
+	{
+		gIsPackaging = false;
+		return (gPakResult = RESULT_MAGIC_ERROR);
+	}
 	uint32_t aVersion = 0;
 	memcpy(&aVersion, aData.data() + aOffset, sizeof(uint32_t));
 	aOffset += sizeof(uint32_t);
 
 	if (aVersion != 0)
-		return -3;
+	{
+		gIsPackaging = false;
+		return (gPakResult = RESULT_VERSION_ERROR);
+	}
 
 	std::vector<PakEntry> aEntries;
 
@@ -214,7 +220,7 @@ int PakFile::Extract(const std::string& theFolderPath, const std::string& thePak
 		if (aOffset + aEntry.mSize > aTotalSize)
 		{
 			gIsPackaging = false;
-			return -5;
+			return (gPakResult = RESULT_FAILED_TRUNCATED_FILE);
 		}
 
 		std::filesystem::path aOutPath = std::filesystem::path(theFolderPath) / aEntry.mName;
@@ -224,7 +230,7 @@ int PakFile::Extract(const std::string& theFolderPath, const std::string& thePak
 		if (!aOutFile)
 		{
 			gIsPackaging = false;
-			return -6;
+			return (gPakResult = RESULT_FAILED_CREATE_EXTRACTED);
 		}
 		gCurrentPackedFile = aEntry.mName;
 		aOutFile.write(reinterpret_cast<char*>(aData.data() + aOffset), aEntry.mSize);
@@ -240,5 +246,5 @@ int PakFile::Extract(const std::string& theFolderPath, const std::string& thePak
 	}
 	gIsPackaging = false;
 
-	return 1;
+	return (gPakResult = RESULT_SUCCESS);
 }

@@ -1,9 +1,10 @@
 #include "PakFrame.h"
 #include <fmt/core.h>
 #include "../PakPacker.h"
+#include <wx/notebook.h>
 
 PakFrame::PakFrame()
-    : wxFrame(NULL, wxID_ANY, "PakPaker", wxDefaultPosition, wxSize(640, 200))
+    : wxFrame(NULL, wxID_ANY, "PakPaker 1.0.0", wxDefaultPosition, wxSize(640, 240))
 {
 	this->SetBackgroundColour(wxColour(240, 240, 240));
 	this->SetSizeHints(wxDefaultSize, wxDefaultSize);
@@ -11,12 +12,26 @@ PakFrame::PakFrame()
 	wxBoxSizer* bSizer1;
 	bSizer1 = new wxBoxSizer(wxVERTICAL);
 
+	wxNotebook* aNotebook = new wxNotebook(this, wxID_ANY);
+
+	wxPanel* aPackPanel = new wxPanel(aNotebook);
+	wxBoxSizer* bPackSizer = new wxBoxSizer(wxVERTICAL);
+
+	aNotebook->AddPage(aPackPanel, "Pack");
+
+	wxPanel* aExtractPanel = new wxPanel(aNotebook);
+	wxBoxSizer* bExtractSizer = new wxBoxSizer(wxVERTICAL);
+	aExtractPanel->SetSizer(bExtractSizer);
+	aNotebook->AddPage(aExtractPanel, "Extract");
+
+	bSizer1->Add(aNotebook, 1, wxEXPAND | wxALL, 5);
+
 	wxBoxSizer* bSizer3;
 	bSizer3 = new wxBoxSizer(wxHORIZONTAL);
 
-	wxStaticText* aPathText = new wxStaticText(this, wxID_ANY, _("Pak Path:"), wxDefaultPosition, wxDefaultSize, 0);
-	aPathText->Wrap(-1);
-	bSizer3->Add(aPathText, 0, wxALL, 5);
+	mPathText = new wxStaticText(this, wxID_ANY, _("Output Pak:"), wxDefaultPosition, wxDefaultSize, 0);
+	mPathText->Wrap(-1);
+	bSizer3->Add(mPathText, 0, wxALL, 5);
 
 	mPathPakCtrl = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(400, -1), 0);
 	bSizer3->Add(mPathPakCtrl, 0, wxALL, 5);
@@ -29,9 +44,9 @@ PakFrame::PakFrame()
 	wxBoxSizer* bSizer32;
 	bSizer32 = new wxBoxSizer(wxHORIZONTAL);
 
-	wxStaticText* aTextFolder = new wxStaticText(this, wxID_ANY, _("Folder Path"), wxDefaultPosition, wxDefaultSize, 0);
-	aTextFolder->Wrap(-1);
-	bSizer32->Add(aTextFolder, 0, wxALL, 5);
+	mTextFolder = new wxStaticText(this, wxID_ANY, _("Input Folder:"), wxDefaultPosition, wxDefaultSize, 0);
+	mTextFolder->Wrap(-1);
+	bSizer32->Add(mTextFolder, 0, wxALL, 5);
 
 	mPathFolderCtrl = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(400, -1), 0);
 	bSizer32->Add(mPathFolderCtrl, 0, wxALL, 5);
@@ -57,15 +72,9 @@ PakFrame::PakFrame()
 
 	bSizer1->Add(bSizer31, 0, wxEXPAND, 5);
 
-	wxBoxSizer* bSizer19;
-	bSizer19 = new wxBoxSizer(wxHORIZONTAL);
-
-	mPackButton = new wxButton(this, ID_START_PACKING, _("Pack"), wxDefaultPosition, wxDefaultSize, 0);
+	wxBoxSizer* bSizer19 = new wxBoxSizer(wxHORIZONTAL);
+	mPackButton = new wxButton(this, ID_START_ACTION, _("Package"), wxDefaultPosition, wxDefaultSize, 0);
 	bSizer19->Add(mPackButton, 0, wxALL, 5);
-
-	mUnpackButton = new wxButton(this, ID_START_EXTRACTING, _("Extract"), wxDefaultPosition, wxDefaultSize, 0);
-	bSizer19->Add(mUnpackButton, 0, wxALL, 5);
-
 	bSizer1->Add(bSizer19, 0, wxEXPAND, 5);
 
 	this->SetSizer(bSizer1);
@@ -79,9 +88,16 @@ PakFrame::PakFrame()
 	Bind(wxEVT_BUTTON, &PakFrame::OnPakFolderChanged, this, ID_OPEN_PAK_FOLDER_SEARCH);
 	Bind(wxEVT_BUTTON, &PakFrame::OnOutFolderChanged, this, ID_OPEN_FOLDER_SEARCH);
 	Bind(wxEVT_CHECKBOX, &PakFrame::OnPasswordToggleChanged, this, ID_TOGGLE_PASSWORD);
-	Bind(wxEVT_BUTTON, &PakFrame::OnPackingStart, this, ID_START_PACKING);
-	Bind(wxEVT_BUTTON, &PakFrame::OnExtractStart, this, ID_START_EXTRACTING);
+	Bind(wxEVT_BUTTON, &PakFrame::OnActionStart, this, ID_START_ACTION);
 	Bind(wxEVT_TIMER, &PakFrame::OnStatusTimerOver, this);
+	aNotebook->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [&](wxBookCtrlEvent& e) {
+		bool isPack = e.GetSelection() == 0;
+		mAction = isPack ? ACTION_PACK : ACTION_UNPACK;
+		mPackButton->SetLabel(isPack ? "Package" : "Extract");
+		mPathText->SetLabel(isPack ? "Output Pak:" : "Pak Path:");
+		mTextFolder->SetLabel(isPack ? "Input Folder:" : "Output Folder:");
+		this->Layout();
+	});
 }
 
 PakFrame::~PakFrame()
@@ -97,7 +113,7 @@ void PakFrame::OnPakFolderChanged(wxCommandEvent& event)
 		"", 
 		"main.pak",
 		"Pak files (*.pak)|*.pak|All files (*.*)|*.*",
-		wxFD_SAVE | wxFD_OVERWRITE_PROMPT
+		wxFD_SAVE | (mAction == ACTION_PACK ? wxFD_OVERWRITE_PROMPT : 0)
 	);
 	if (saveFileDialog.ShowModal() == wxID_CANCEL)
 		return;
@@ -122,35 +138,33 @@ void PakFrame::OnPasswordToggleChanged(wxCommandEvent& event)
 		mPasswordCtrl->Disable();
 }
 
-void PakFrame::OnPackingStart(wxCommandEvent& event)
+void PakFrame::OnActionStart(wxCommandEvent& event)
 {
-	mAction = ACTION_PACK;
-	std::thread aPackThread(
-		PakFile::Package,
-		mPathFolderCtrl->GetValue().ToStdString(),
-		mPathPakCtrl->GetValue().ToStdString(),
-		mUsePassword->GetValue()
-		? mPasswordCtrl->GetValue().ToStdString()
-		: "\xF7"
-	);
-	aPackThread.detach();
-	mStatusTimer.Start(50);
+	if (mAction == ACTION_PACK)
+	{
+		std::thread aPackThread(
+			PakFile::Package,
+			mPathFolderCtrl->GetValue().ToStdString(),
+			mPathPakCtrl->GetValue().ToStdString(),
+			mUsePassword->GetValue()
+			? mPasswordCtrl->GetValue().ToStdString()
+			: "\xF7"
+		);
+		aPackThread.detach();
+	}
+	else if (mAction == ACTION_UNPACK)
+	{
+		std::thread aPackThread(
+			PakFile::Extract,
+			mPathFolderCtrl->GetValue().ToStdString(),
+			mPathPakCtrl->GetValue().ToStdString(),
+			mUsePassword->GetValue()
+			? mPasswordCtrl->GetValue().ToStdString()
+			: "\xF7"
+		);
+		aPackThread.detach();
+	}
 
-}
-
-void PakFrame::OnExtractStart(wxCommandEvent& event)
-{
-	mAction = ACTION_UNPACK;
-
-	std::thread aPackThread(
-		PakFile::Extract,
-		mPathFolderCtrl->GetValue().ToStdString(),
-		mPathPakCtrl->GetValue().ToStdString(),
-		mUsePassword->GetValue()
-		? mPasswordCtrl->GetValue().ToStdString()
-		: "\xF7"
-	);
-	aPackThread.detach();
 	mStatusTimer.Start(50);
 
 }
@@ -162,7 +176,20 @@ void PakFrame::OnStatusTimerOver(wxTimerEvent& event)
 		if (!PakFile::gIsPackaging)
 		{
 			mStatusTimer.Stop();
-			mPakStatus->SetLabel("Operation Finished");
+			if (PakFile::gPakResult == RESULT_SUCCESS)
+				mPakStatus->SetLabel("Operation Finished");
+			else if (PakFile::gPakResult == RESULT_FILE_ERROR)
+			{
+				mPakStatus->SetLabel("File Creation Error");
+			}
+			else if (PakFile::gPakResult == RESULT_EMPTY_PAK_FILE)
+			{
+				mPakStatus->SetLabel("Folder is empty");
+			}
+			else if (PakFile::gPakResult == RESULT_EMPTY_PATH)
+			{
+				mPakStatus->SetLabel("Empty Relative Path");
+			}
 			return;
 		}
 		std::string aCurrentFilePacking;
@@ -177,7 +204,36 @@ void PakFrame::OnStatusTimerOver(wxTimerEvent& event)
 		if (!PakFile::gIsPackaging)
 		{
 			mStatusTimer.Stop();
-			mPakStatus->SetLabel("Operation Finished");
+			if (PakFile::gPakResult == RESULT_SUCCESS)
+				mPakStatus->SetLabel("Operation Finished");
+			else if (PakFile::gPakResult == RESULT_FILE_ERROR)
+			{
+				mPakStatus->SetLabel("File Reading Error");
+			}
+			else if (PakFile::gPakResult == RESULT_MAGIC_ERROR)
+			{
+				mPakStatus->SetLabel("Magic Number Error");
+			}
+			else if (PakFile::gPakResult == RESULT_VERSION_ERROR)
+			{
+				mPakStatus->SetLabel("Version Number Error");
+			}
+			else if (PakFile::gPakResult == RESULT_EMPTY_PAK_FILE)
+			{
+				mPakStatus->SetLabel("Pak File is Empty");
+			}
+			else if (PakFile::gPakResult == RESULT_EMPTY_PATH)
+			{
+				mPakStatus->SetLabel("Empty Relative Path");
+			}
+			else if (PakFile::gPakResult == RESULT_FAILED_CREATE_EXTRACTED)
+			{
+				mPakStatus->SetLabel("Failed to create extracted file");
+			}
+			else if (PakFile::gPakResult == RESULT_FAILED_TRUNCATED_FILE)
+			{
+				mPakStatus->SetLabel("Truncated File");
+			}
 			return;
 		}
 		std::string aCurrentFilePacking;
