@@ -10,12 +10,7 @@ std::string PakFile::gCurrentPackedFile;
 PakResult PakFile::gPakResult;
 std::atomic<bool> PakFile::gIsPackaging = false;
 
-int main(int argc, char** argv)
-{
-    wxDISABLE_DEBUG_SUPPORT();
-    new PakApp;
-    return wxEntry(argc, argv);
-}
+wxIMPLEMENT_APP(PakApp);
 
 int PakFile::Package(const std::string& theFolderPath, const std::string& thePakPath, const std::string& thePassword)
 {
