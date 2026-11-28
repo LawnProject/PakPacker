@@ -1,9 +1,9 @@
 #include "GUI/PakApp.h"
 #include "PakPacker.h"
 #include <fstream>
+#include <chrono>
+#include <cstring>
 #include <filesystem>
-
-using file_time_type = std::chrono::time_point<std::chrono::file_clock>;
 
 std::mutex PakFile::gCurrentFileMutex;
 std::string PakFile::gCurrentPackedFile;
@@ -81,8 +81,8 @@ int PakFile::Package(const std::string& theFolderPath, const std::string& thePak
 		int aFileSize = aFileToPak.tellg(); //have to use ints to support x86
 		aFileToPak.seekg(0, std::ios::beg);
 
-		auto ftime = std::filesystem::last_write_time(aFile);
-		auto sys_time = std::chrono::clock_cast<std::chrono::system_clock>(ftime);
+		auto aWriteTime = std::chrono::file_clock::to_sys(std::filesystem::last_write_time(aFile));
+		int64_t aUnixTime = std::chrono::floor<std::chrono::seconds>(aWriteTime).time_since_epoch().count();
 
 		std::vector<uint8_t> anEntryBuffer;
 		uint8_t aFlags = 0; //The original tool always has 0?
@@ -96,7 +96,7 @@ int PakFile::Package(const std::string& theFolderPath, const std::string& thePak
 
 		anEntryBuffer.insert(anEntryBuffer.end(), reinterpret_cast<uint8_t*>(&aFileSize), reinterpret_cast<uint8_t*>(&aFileSize) + sizeof(aFileSize));
 
-		uint64_t aFileTime = (uint64_t)(std::chrono::system_clock::to_time_t(sys_time)) * 10000000ULL + 116444736000000000ULL;
+		uint64_t aFileTime = (uint64_t)aUnixTime * 10000000ULL + 116444736000000000ULL;
 		anEntryBuffer.insert(anEntryBuffer.end(), reinterpret_cast<uint8_t*>(&aFileTime), reinterpret_cast<uint8_t*>(&aFileTime) + sizeof(aFileTime));
 
 		aPos = aPakOut.tellp();
@@ -229,13 +229,12 @@ int PakFile::Extract(const std::string& theFolderPath, const std::string& thePak
 		}
 		gCurrentPackedFile = aEntry.mName;
 		aOutFile.write(reinterpret_cast<char*>(aData.data() + aOffset), aEntry.mSize);
+		aOutFile.close();
 
 		int64_t aUnixTime = (int64_t)((aEntry.mFileTime - 116444736000000000ULL) / 10000000ULL);
-		auto aSysTime = std::chrono::system_clock::from_time_t(aUnixTime);
-		auto aFileTime = std::chrono::clock_cast<std::chrono::file_clock>(aSysTime);
+		std::chrono::sys_seconds aSysTime{ std::chrono::seconds{ aUnixTime } };
+		auto aFileTime = std::chrono::time_point_cast<std::filesystem::file_time_type::duration>(std::chrono::file_clock::from_sys(aSysTime));
 		std::filesystem::last_write_time(aOutPath, aFileTime);
-
-		aOutFile.close();
 
 		aOffset += aEntry.mSize;
 	}
