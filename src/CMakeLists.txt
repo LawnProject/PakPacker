@@ -1,6 +1,6 @@
 # CmakeLists.txt
 
-find_package(wxWidgets CONFIG REQUIRED  COMPONENTS core base)
+find_package(wxWidgets CONFIG REQUIRED COMPONENTS core base)
 find_package(tinyxml2 CONFIG REQUIRED)
 find_package(fmt CONFIG REQUIRED)
 
@@ -35,8 +35,6 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
     tinyxml2::tinyxml2
     fmt::fmt
 )
-
-target_compile_definitions(${PROJECT_NAME} PRIVATE WXUSINGDLL)
 
 target_include_directories(${PROJECT_NAME} PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
