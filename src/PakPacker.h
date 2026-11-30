@@ -41,6 +41,9 @@ public:
 	static PakResult gPakResult;
 	static std::mutex gCurrentFileMutex;
 	static std::atomic<bool> gIsPackaging;
+	static constexpr const char* DEFAULT_PASSWORD = "\xF7";
+
+	static const char* GetResultText(PakResult theResult);
 	static int Package(const std::string& theFolderPath, const std::string& thePakPath, const std::string& thePassword);
 	static int Extract(const std::string& theFolderPath, const std::string& thePakPath, const std::string& thePassword);
 

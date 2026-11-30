@@ -149,7 +149,7 @@ void PakFrame::OnActionStart(wxCommandEvent& event)
 			mPathPakCtrl->GetValue().ToStdString(),
 			mUsePassword->GetValue()
 			? mPasswordCtrl->GetValue().ToStdString()
-			: "\xF7"
+			: PakFile::DEFAULT_PASSWORD
 		);
 		aPackThread.detach();
 	}
@@ -161,7 +161,7 @@ void PakFrame::OnActionStart(wxCommandEvent& event)
 			mPathPakCtrl->GetValue().ToStdString(),
 			mUsePassword->GetValue()
 			? mPasswordCtrl->GetValue().ToStdString()
-			: "\xF7"
+			: PakFile::DEFAULT_PASSWORD
 		);
 		aPackThread.detach();
 	}
@@ -172,77 +172,16 @@ void PakFrame::OnActionStart(wxCommandEvent& event)
 
 void PakFrame::OnStatusTimerOver(wxTimerEvent& event)
 {
-	if (mAction == ACTION_PACK)
+	if (!PakFile::gIsPackaging)
 	{
-		if (!PakFile::gIsPackaging)
-		{
-			mStatusTimer.Stop();
-			if (PakFile::gPakResult == RESULT_SUCCESS)
-				mPakStatus->SetLabel("Operation Finished");
-			else if (PakFile::gPakResult == RESULT_FILE_ERROR)
-			{
-				mPakStatus->SetLabel("File Creation Error");
-			}
-			else if (PakFile::gPakResult == RESULT_EMPTY_PAK_FILE)
-			{
-				mPakStatus->SetLabel("Folder is empty");
-			}
-			else if (PakFile::gPakResult == RESULT_EMPTY_PATH)
-			{
-				mPakStatus->SetLabel("Empty Relative Path");
-			}
-			return;
-		}
-		std::string aCurrentFilePacking;
-		{
-			std::lock_guard<std::mutex> lock(PakFile::gCurrentFileMutex);
-			aCurrentFilePacking = PakFile::gCurrentPackedFile;
-		}
-		mPakStatus->SetLabel(fmt::format("Packaging File: {}", aCurrentFilePacking.c_str()));
+		mStatusTimer.Stop();
+		mPakStatus->SetLabel(PakFile::GetResultText(PakFile::gPakResult));
+		return;
 	}
-	else if (mAction == ACTION_UNPACK)
+	std::string aCurrentFilePacking;
 	{
-		if (!PakFile::gIsPackaging)
-		{
-			mStatusTimer.Stop();
-			if (PakFile::gPakResult == RESULT_SUCCESS)
-				mPakStatus->SetLabel("Operation Finished");
-			else if (PakFile::gPakResult == RESULT_FILE_ERROR)
-			{
-				mPakStatus->SetLabel("File Reading Error");
-			}
-			else if (PakFile::gPakResult == RESULT_MAGIC_ERROR)
-			{
-				mPakStatus->SetLabel("Magic Number Error");
-			}
-			else if (PakFile::gPakResult == RESULT_VERSION_ERROR)
-			{
-				mPakStatus->SetLabel("Version Number Error");
-			}
-			else if (PakFile::gPakResult == RESULT_EMPTY_PAK_FILE)
-			{
-				mPakStatus->SetLabel("Pak File is Empty");
-			}
-			else if (PakFile::gPakResult == RESULT_EMPTY_PATH)
-			{
-				mPakStatus->SetLabel("Empty Relative Path");
-			}
-			else if (PakFile::gPakResult == RESULT_FAILED_CREATE_EXTRACTED)
-			{
-				mPakStatus->SetLabel("Failed to create extracted file");
-			}
-			else if (PakFile::gPakResult == RESULT_FAILED_TRUNCATED_FILE)
-			{
-				mPakStatus->SetLabel("Truncated File");
-			}
-			return;
-		}
-		std::string aCurrentFilePacking;
-		{
-			std::lock_guard<std::mutex> lock(PakFile::gCurrentFileMutex);
-			aCurrentFilePacking = PakFile::gCurrentPackedFile;
-		}
-		mPakStatus->SetLabel(fmt::format("Unpackaging File: {}", aCurrentFilePacking.c_str()));
+		std::lock_guard<std::mutex> lock(PakFile::gCurrentFileMutex);
+		aCurrentFilePacking = PakFile::gCurrentPackedFile;
 	}
-
+	mPakStatus->SetLabel(fmt::format("{} File: {}", mAction == ACTION_PACK ? "Packaging" : "Unpackaging", aCurrentFilePacking));
 }

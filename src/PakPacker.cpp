@@ -1,4 +1,3 @@
-#include "GUI/PakApp.h"
 #include "PakPacker.h"
 #include <fstream>
 #include <chrono>
@@ -10,7 +9,21 @@ std::string PakFile::gCurrentPackedFile;
 PakResult PakFile::gPakResult;
 std::atomic<bool> PakFile::gIsPackaging = false;
 
-wxIMPLEMENT_APP(PakApp);
+const char* PakFile::GetResultText(PakResult theResult)
+{
+	switch (theResult)
+	{
+		case RESULT_SUCCESS: return "Operation Finished";
+		case RESULT_FILE_ERROR: return "Can't open the pak file";
+		case RESULT_MAGIC_ERROR: return "Not a pak file, or wrong password";
+		case RESULT_VERSION_ERROR: return "Unsupported pak version";
+		case RESULT_EMPTY_PAK_FILE: return "Nothing to pack";
+		case RESULT_EMPTY_PATH: return "Empty Relative Path";
+		case RESULT_FAILED_CREATE_EXTRACTED: return "Failed to create extracted file";
+		case RESULT_FAILED_TRUNCATED_FILE: return "Truncated File";
+	}
+	return "Unknown error";
+}
 
 int PakFile::Package(const std::string& theFolderPath, const std::string& thePakPath, const std::string& thePassword)
 {

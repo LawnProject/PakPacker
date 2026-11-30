@@ -5,6 +5,14 @@ It provides basic tools to extract the contents of the file, and create a brand 
 <img width="626" height="233" alt="Pak_Package" src="https://github.com/user-attachments/assets/dbb99b51-e466-4829-ba14-33524491e580" />
 <img width="626" height="233" alt="Pak_Extract" src="https://github.com/user-attachments/assets/9ca849a6-48e6-4b86-9b9e-fbf80f508be4" />
 
+## Command line
+Without arguments the window opens. With arguments the tool runs in CLI mode:
+```sh
+PakPacker pack <folder> <pak>       # pack the contents of a folder
+PakPacker extract <pak> <folder>    # extract a pak file
+```
+Both take `-p`/`--password <text>` to use password.
+
 ## Building
 Dependencies (wxWidgets, fmt, tinyxml2) come from [vcpkg](https://vcpkg.io).  
 The steps are the same on Windows, Linux and macOS.
